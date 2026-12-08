@@ -1,0 +1,59 @@
+name: model-upgrades
+
+# Weekly check for a newer Claude release than the ones in src/actalux/model_settings.toml
+# (today, only the offline answer-eval judge). When there is one, it opens a single GitHub
+# issue, updated in place on later runs. It never edits the settings: a new judge makes new
+# grades incomparable with old ones, so the switch is a deliberate edit plus a fresh baseline
+# run of scripts/eval_answers.py.
+
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: "0 14 * * 1" # Mondays, 14:00 UTC
+
+permissions:
+  contents: read
+  issues: write
+
+concurrency:
+  group: model-upgrades
+  cancel-in-progress: false
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - name: Set up uv + Python 3.11
+        uses: astral-sh/setup-uv@v5
+        with:
+          python-version: "3.11"
+          enable-cache: true
+      - name: Install dependencies
+        run: uv sync --no-dev
+      - name: Check for newer Claude releases and open an issue
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          uv run python scripts/check_model_upgrades.py > "$RUNNER_TEMP/upgrades.md"
+          if [ ! -s "$RUNNER_TEMP/upgrades.md" ]; then
+            echo "Every Claude model in model_settings.toml is current."
+            exit 0
+          fi
+          cat "$RUNNER_TEMP/upgrades.md"
+          title="Newer Claude release available for model_settings.toml"
+          {
+            echo "OpenRouter lists a newer Claude release than model_settings.toml uses:"
+            echo
+            cat "$RUNNER_TEMP/upgrades.md"
+            echo
+            echo "To switch the eval judge: edit \`eval_judge\` in \`src/actalux/model_settings.toml\`, run \`scripts/eval_answers.py\` once (with \`--finance-routing\`, as production answers) to check the judge returns grades and to set a new baseline, and record that baseline in \`eval/README.md\`. Grades from different judges are not comparable."
+          } > "$RUNNER_TEMP/issue.md"
+          number=$(gh issue list --state open --search "\"$title\" in:title" --json number --jq '.[0].number // empty')
+          if [ -n "$number" ]; then
+            gh issue edit "$number" --body-file "$RUNNER_TEMP/issue.md"
+          else
+            gh issue create --title "$title" --body-file "$RUNNER_TEMP/issue.md"
+          fi
