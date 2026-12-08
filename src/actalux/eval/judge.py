@@ -184,10 +184,11 @@ def grade_answer(
     """
     client = OpenAI(api_key=api_key, base_url=base_url)
     resp = client.chat.completions.create(
-        # Headroom for the judge to reason through every claim before the JSON; a
-        # tight cap truncated thorough analyses mid-JSON.
+        # Headroom for the judge to reason through every claim before the JSON. 1024
+        # truncated thorough analyses mid-JSON; Sonnet 5.5 writes longer claim-by-claim
+        # reviews and ran past 1024 before reaching the grades.
         model=model,
-        max_tokens=1024,
+        max_tokens=4096,
         messages=[
             {"role": "system", "content": ANSWER_GRADE_SYSTEM},
             {

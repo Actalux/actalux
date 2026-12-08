@@ -42,7 +42,7 @@ def main() -> None:
         type=str,
         default="",
         help="summary model (default: config). All models route via OpenRouter, so "
-        "use a provider-prefixed id (e.g. 'openai/gpt-5', 'anthropic/claude-haiku-4.5').",
+        "use a provider-prefixed id (e.g. 'openai/gpt-5', 'anthropic/claude-haiku-5.5').",
     )
     parser.add_argument(
         "--reasoning",

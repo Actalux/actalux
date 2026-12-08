@@ -22,7 +22,7 @@ discourse = "openai/gpt-5-mini"        # ACTALUX_DISCOURSE_MODEL
 condense = "openai/gpt-4o-mini"        # ACTALUX_CONDENSE_MODEL
 expansion = "openai/gpt-4o-mini"       # ACTALUX_EXPANSION_MODEL
 # Grades the answer eval. Grades from different judges are not comparable.
-eval_judge = "anthropic/claude-sonnet-4-6"   # ACTALUX_JUDGE_MODEL
+eval_judge = "anthropic/claude-sonnet-5.5"   # ACTALUX_JUDGE_MODEL
 # Citation-support checks (OpenRouter Decisions API).
 citation_judge = "typesafe/jev-1.13"   # ACTALUX_JEV_MODEL
 
