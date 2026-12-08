@@ -205,7 +205,7 @@ chapters. Idempotent and deduped per `(entity, meeting_date)`.
   (`rate_limit_ask_per_minute=8`, `ask_daily_message_cap=400`).
 - **Eval — operator-run measurement (surface B), not a serving/ingest step.**
   `src/actalux/eval/` retrieves + generates an answer on a committed query set,
-  then an LLM **judge** (`anthropic/claude-sonnet-4-6`, via OpenRouter) grades each
+  then an LLM **judge** (`anthropic/claude-sonnet-5.5`, via OpenRouter) grades each
   result for relevance and answer faithfulness; it also reports retrieval metrics
   (nDCG/MRR/recall) and supports model A/B. The judge is a measuring instrument —
   a stronger model grading the production model's output — run by hand, never by a

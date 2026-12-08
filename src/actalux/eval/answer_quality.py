@@ -177,7 +177,9 @@ def run(
             grades.get(qid, {}).pop(model_id, None)  # answer changed -> regrade
 
         score = grades.get(qid, {}).get(model_id)
-        if score is None:
+        # Grades from different judges are not comparable, so a grade cached under another
+        # judge (or before grades recorded their judge) is regraded, never reused.
+        if score is None or score.get("judge") != judge_model:
             try:
                 score = judge.grade_answer(
                     q["query"],
@@ -190,6 +192,7 @@ def run(
             except Exception as exc:  # noqa: BLE001 - skip-and-report, don't score a hole
                 logger.warning("answer judge failed for %s: %s", qid, exc)
                 continue
+            score = {**score, "judge": judge_model}
             grades.setdefault(qid, {})[model_id] = score
             _save(ANSWER_JUDGMENTS_PATH, grades)
 
