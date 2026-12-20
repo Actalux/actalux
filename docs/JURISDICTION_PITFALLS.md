@@ -172,3 +172,17 @@ portal surface than its documents**. Clayton schools' Diligent folder tree conta
 packets, minutes and attachments but never agendas — those are rendered from
 `/Services/MeetingsService.svc/`. A town can look fully crawled while an entire
 document class is structurally invisible.
+
+## A person's name can also be a building's (Ryan Hall, 2026-12-20)
+
+Captions turned the city planner Ryan Helle into "Ryan Hall", so a curated correction
+mapped `ryan hall -> Ryan Helle`. Ryan Hall is also a real building at a school campus
+(6800 Wydown Blvd), and the correction rewrote the building's name in the Dec 3, 2026
+Board of Adjustment transcript and flagged correct newsletter prose. A mangling that
+spells a real place, business or building in the same town is not safe to correct
+wholesale. Before adding a curated correction, search the town's agendas and minutes
+for the mangled form; if it appears there as a proper noun, leave it out.
+
+Found at the same time: `seed_corrections.py --apply` deleted every correction for the
+place, including the machine-discovered 'auto' rows its own docstring said it kept.
+It now deletes curated rows only.

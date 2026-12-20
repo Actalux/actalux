@@ -6,9 +6,10 @@ Jurisdiction-scoped (cardinal repo rule): the source file is per place
 (scripts/corrections/<state>_<place>.json) and every row carries the resolved place_id,
 because the same string can be a mangling in one town and a real name in another.
 
-The file is the source of truth: a re-run replaces the place's corrections wholesale
-(delete-then-insert), so a removed line disappears from the DB. Dry-run by default;
-writing needs the service key.
+The file is the source of truth for the place's *curated* corrections: a re-run
+replaces them wholesale (delete-then-insert), so a removed line disappears from the DB.
+Machine-discovered rows (provenance 'auto', written by discover_corrections.py) are not
+in the file and are left intact. Dry-run by default; writing needs the service key.
 
 Run (prefix with `doppler run --project actalux --config dev --`):
   uv run python scripts/seed_corrections.py                 # dry run
@@ -23,6 +24,7 @@ import logging
 import sys
 from collections import Counter
 from pathlib import Path
+from typing import Any
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
@@ -68,6 +70,25 @@ def build_rows(place_id: int, corrections: list[dict]) -> list[dict]:
     return list(by_mangled.values())
 
 
+def replace_curated(client: Any, place_id: int, rows: list[dict]) -> None:
+    """Replace a place's curated corrections with ``rows``, keeping its 'auto' rows.
+
+    The file holds only curated corrections, so the delete is limited to rows that are
+    not machine-discovered. Deleting by place alone also wiped every row that
+    discover_corrections.py had written. Curated rows never carry a NULL provenance
+    (``build_rows`` defaults it to 'asr'), so the provenance filter catches all of them.
+    """
+    (
+        client.table("name_corrections")
+        .delete()
+        .eq("place_id", place_id)
+        .neq("provenance", "auto")
+        .execute()
+    )
+    if rows:
+        client.table("name_corrections").insert(rows).execute()
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--file", type=Path, default=DEFAULT_FILE, help="corrections JSON path")
@@ -90,10 +111,7 @@ def main() -> int:
     cats = Counter(r["category"] for r in rows)
 
     if args.apply:
-        # File is the source of truth for this place: replace wholesale.
-        client.table("name_corrections").delete().eq("place_id", place_id).execute()
-        if rows:
-            client.table("name_corrections").insert(rows).execute()
+        replace_curated(client, place_id, rows)
 
     verb = "Seeded" if args.apply else "Would seed"
     logger.info(
