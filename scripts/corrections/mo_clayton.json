@@ -26,6 +26,24 @@
       "provenance": "asr"
     },
     {
+      "mangled": "all the man",
+      "canonical": "Alderman",
+      "category": "title",
+      "provenance": "asr"
+    },
+    {
+      "mangled": "all the woman",
+      "canonical": "Alderwoman",
+      "category": "title",
+      "provenance": "asr"
+    },
+    {
+      "mangled": "all the women",
+      "canonical": "Alderwoman",
+      "category": "title",
+      "provenance": "asr"
+    },
+    {
       "mangled": "ana crain",
       "canonical": "Anna Krane",
       "category": "staff",
@@ -593,12 +611,6 @@
       "mangled": "rick belis",
       "canonical": "Rick Bliss",
       "category": "person",
-      "provenance": "asr"
-    },
-    {
-      "mangled": "ryan hall",
-      "canonical": "Ryan Helle",
-      "category": "staff",
       "provenance": "asr"
     },
     {
