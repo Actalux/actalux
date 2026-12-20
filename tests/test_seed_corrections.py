@@ -95,8 +95,9 @@ def test_reseed_keeps_auto_rows_and_replaces_curated() -> None:
 
 
 def test_ryan_hall_is_not_a_curated_correction() -> None:
-    # Ryan Hall is a school building (6800 Wydown Blvd); correcting it to the city
-    # planner's name rewrote the building in a Board of Adjustment transcript.
+    # Ryan Hall is a building on the former Fontbonne University campus (6800 Wydown
+    # Blvd); correcting it to the city planner's name rewrote the building in a Board
+    # of Adjustment transcript.
     data = json.loads(CORRECTIONS_FILE.read_text(encoding="utf-8"))
     mangled = {r["mangled"] for r in build_rows(1, data["corrections"])}
     assert "ryan hall" not in mangled
