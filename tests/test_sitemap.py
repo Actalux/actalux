@@ -18,6 +18,7 @@ def test_robots_txt_disallows_dynamic_and_fragment_paths() -> None:
     """Search-result and per-chunk citation pages are load-heavy and not canonical
     content; the sitemap lists the document/matter/member pages instead."""
     txt = sitemap.build_robots_txt("https://actalux.org")
+    assert "Disallow: /search\n" in txt
     assert "Disallow: /*/search\n" in txt
     assert "Disallow: /chunk/\n" in txt
 

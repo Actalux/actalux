@@ -21,8 +21,17 @@ from actalux.search.hybrid import (
     _reciprocal_rank_fusion,
     _rpc_with_retry,
     _semantic_search,
+    clear_search_cache,
     hybrid_search,
 )
+
+
+@pytest.fixture(autouse=True)
+def _clear_hybrid_search_cache() -> None:
+    clear_search_cache()
+    yield
+    clear_search_cache()
+
 
 RRF_K = 60
 
@@ -413,6 +422,32 @@ class TestDemoteLowPriorityTypes:
         assert [r.chunk_id for r in _demote_low_priority_types(rows)] == [3, 1, 2]
 
 
+class TestHybridSearchCache:
+    """Repeated identical searches are served from the in-process cache."""
+
+    def test_cache_hit_skips_rpc(self) -> None:
+        row = _row(42)
+        client = _RowFakeClient(semantic={(0.0,): [row]}, keyword={"budget": [row]})
+        hybrid_search(client, "budget", [0.0], SearchFilters())
+        assert len(client.calls) == 2
+        hybrid_search(client, "budget", [0.0], SearchFilters())
+        assert len(client.calls) == 2  # no second round-trip
+
+    def test_different_filters_miss_cache(self) -> None:
+        row = _row(1)
+        client = _RowFakeClient(semantic={(0.0,): [row]}, keyword={"q": [row]})
+        hybrid_search(client, "q", [0.0], SearchFilters(document_type="minutes"))
+        hybrid_search(client, "q", [0.0], SearchFilters(document_type="budget"))
+        assert len(client.calls) == 4
+
+    def test_whitespace_insensitive_cache_key(self) -> None:
+        row = _row(7)
+        client = _RowFakeClient(semantic={(0.0,): [row]}, keyword={"a b": [row]})
+        hybrid_search(client, "  a   b ", [0.0], SearchFilters())
+        hybrid_search(client, "a b", [0.0], SearchFilters())
+        assert len(client.calls) == 2
+
+
 class TestRpcRetry:
     """Search RPCs retry transient HTTP/2 connection drops (Supabase GOAWAY)."""
 
@@ -421,13 +456,13 @@ class TestRpcRetry:
 
         def op() -> str:
             calls["n"] += 1
-            if calls["n"] < 3:
+            if calls["n"] < 2:
                 raise httpx.RemoteProtocolError("<ConnectionTerminated error_code:1>")
             return "ok"
 
         with patch("actalux.search.hybrid.time.sleep"):
             assert _rpc_with_retry(op, "semantic_search") == "ok"
-        assert calls["n"] == 3  # failed twice (attempts 0,1), succeeded on attempt 2
+        assert calls["n"] == 2  # one drop, then reconnect
 
     def test_exhausts_retries_and_raises_transient(self) -> None:
         def op() -> str:
@@ -464,23 +499,19 @@ class TestRpcRetry:
         assert attempts["n"] == 2  # one drop, then a successful reconnect
 
 
-def test_rpc_retry_retries_statement_timeout() -> None:
-    """A 57014 statement timeout (DB overload) is transient and retried."""
+def test_rpc_retry_does_not_retry_statement_timeout() -> None:
+    """A 57014 statement timeout is not retried — repeating it multiplies DB load."""
     from postgrest.exceptions import APIError
 
     calls = {"n": 0}
 
     def op() -> str:
         calls["n"] += 1
-        if calls["n"] < 2:
-            raise APIError(
-                {"message": "canceling statement due to statement timeout", "code": "57014"}
-            )
-        return "ok"
+        raise APIError({"message": "canceling statement due to statement timeout", "code": "57014"})
 
-    with patch("actalux.search.hybrid.time.sleep"):
-        assert _rpc_with_retry(op, "semantic_search") == "ok"
-    assert calls["n"] == 2
+    with pytest.raises(APIError):
+        _rpc_with_retry(op, "semantic_search")
+    assert calls["n"] == 1
 
 
 def test_rpc_retry_does_not_retry_other_api_errors() -> None:
