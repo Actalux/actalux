@@ -6,8 +6,11 @@ Uses Reciprocal Rank Fusion (RRF) to combine rankings from both sources.
 from __future__ import annotations
 
 import logging
+import os
 import re
+import threading
 import time
+from collections import OrderedDict
 from collections.abc import Callable
 from concurrent.futures import Future, ThreadPoolExecutor
 from dataclasses import dataclass
@@ -15,7 +18,6 @@ from datetime import date
 from typing import Any
 
 import httpx
-from postgrest.exceptions import APIError
 from supabase import Client
 
 from actalux.errors import RerankError, SearchError
@@ -122,6 +124,11 @@ def hybrid_search(
         return []
 
     f = filters or SearchFilters()
+    cache_key = _search_cache_key(query, f, max_results, rerank_pool_size, reranker is not None)
+    cached = _search_cache_get(cache_key)
+    if cached is not None:
+        return cached
+
     start = time.monotonic()
 
     if callable(expansions):
@@ -156,6 +163,7 @@ def hybrid_search(
         reranked,
         elapsed_ms,
     )
+    _search_cache_set(cache_key, results)
     return results
 
 
@@ -300,44 +308,97 @@ _TRANSIENT_RPC_ERRORS = (
     httpx.WriteError,
     httpx.PoolTimeout,
 )
-_RPC_RETRIES = 2
+# One retry on HTTP/2 connection drops only. Statement timeouts (57014) are not
+# retried — under load, repeating the same vector/FTS RPC multiplies disk I/O.
+_RPC_CONNECTION_RETRIES = 1
+
+# In-process LRU+TTL cache for full hybrid_search results (normalized query + filters).
+# Set ACTALUX_SEARCH_CACHE_TTL=0 to disable (tests, local debugging).
+_SEARCH_CACHE_TTL_SECONDS = int(os.environ.get("ACTALUX_SEARCH_CACHE_TTL", "120"))
+_SEARCH_CACHE_MAX_ENTRIES = int(os.environ.get("ACTALUX_SEARCH_CACHE_MAX", "256"))
+_search_cache: OrderedDict[tuple[Any, ...], tuple[float, list[SearchResult]]] = OrderedDict()
+_search_cache_lock = threading.Lock()
+
+
+def _normalize_cache_query(query: str) -> str:
+    """Collapse whitespace for cache keys; retrieval still uses the original query."""
+    return " ".join(query.split())
+
+
+def _search_cache_key(
+    query: str,
+    filters: SearchFilters,
+    max_results: int,
+    rerank_pool_size: int,
+    use_reranker: bool,
+) -> tuple[Any, ...]:
+    return (
+        _normalize_cache_query(query).casefold(),
+        filters.date_from,
+        filters.date_to,
+        filters.document_type,
+        filters.entity_id,
+        filters.entity_ids,
+        max_results,
+        rerank_pool_size,
+        use_reranker,
+    )
+
+
+def _search_cache_get(key: tuple[Any, ...]) -> list[SearchResult] | None:
+    if _SEARCH_CACHE_TTL_SECONDS <= 0:
+        return None
+    now = time.monotonic()
+    with _search_cache_lock:
+        entry = _search_cache.get(key)
+        if entry is None:
+            return None
+        stored_at, results = entry
+        if now - stored_at > _SEARCH_CACHE_TTL_SECONDS:
+            del _search_cache[key]
+            return None
+        _search_cache.move_to_end(key)
+        return list(results)
+
+
+def _search_cache_set(key: tuple[Any, ...], results: list[SearchResult]) -> None:
+    if _SEARCH_CACHE_TTL_SECONDS <= 0:
+        return
+    now = time.monotonic()
+    with _search_cache_lock:
+        _search_cache[key] = (now, list(results))
+        _search_cache.move_to_end(key)
+        while len(_search_cache) > _SEARCH_CACHE_MAX_ENTRIES:
+            _search_cache.popitem(last=False)
+
+
+def clear_search_cache() -> None:
+    """Drop all cached hybrid_search results (for tests)."""
+    with _search_cache_lock:
+        _search_cache.clear()
 
 
 def _rpc_with_retry(op: Callable[[], Any], what: str) -> Any:
-    """Run a Supabase RPC ``op``, retrying transient connection failures.
+    """Run a Supabase RPC ``op``, retrying transient connection failures once.
 
-    Retries two transient classes, where a brief pause + retry usually succeeds:
-    a dropped/closed HTTP/2 connection (the errors above), and a Postgres statement
-    timeout (57014) from the database being momentarily overloaded. Any other error
-    (a bad query, a real outage) propagates immediately; the last transient error
-    propagates after the final attempt.
+    Retries dropped/closed HTTP/2 connections only. Postgres statement timeouts
+    (57014) propagate immediately — retrying them under load multiplies RPC volume.
+    Any other error propagates immediately.
     """
-    for attempt in range(_RPC_RETRIES + 1):
+    for attempt in range(_RPC_CONNECTION_RETRIES + 1):
         try:
             return op()
         except _TRANSIENT_RPC_ERRORS as exc:
-            if attempt == _RPC_RETRIES:
+            if attempt == _RPC_CONNECTION_RETRIES:
                 raise
             logger.warning(
                 "%s transient connection error (attempt %d/%d): %s; retrying",
                 what,
                 attempt + 1,
-                _RPC_RETRIES + 1,
+                _RPC_CONNECTION_RETRIES + 1,
                 exc,
             )
             time.sleep(0.2 * (attempt + 1))
-        except APIError as exc:
-            # 57014 = "canceling statement due to statement timeout" (DB under load).
-            # Other API errors (malformed query, schema issue) are not transient.
-            if getattr(exc, "code", None) != "57014" or attempt == _RPC_RETRIES:
-                raise
-            logger.warning(
-                "%s statement timeout (attempt %d/%d); retrying",
-                what,
-                attempt + 1,
-                _RPC_RETRIES + 1,
-            )
-            time.sleep(0.3 * (attempt + 1))
 
 
 def _semantic_search(

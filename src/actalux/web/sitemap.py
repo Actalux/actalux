@@ -118,6 +118,7 @@ def build_robots_txt(base_url: str) -> str:
         # Search-result pages are dynamic queries, not content to index. Pages link
         # documents/matters/meetings to a /search?q=<title>, so without this a crawler
         # follows one expensive hybrid search per item and saturates the database.
+        "Disallow: /search\n"
         "Disallow: /*/search\n"
         # Citation-source pages are per-chunk context fragments, not canonical
         # content — the document/matter/member pages that contain the citations
