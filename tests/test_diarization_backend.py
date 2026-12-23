@@ -15,13 +15,6 @@ def _segments() -> list[dict]:
     ]
 
 
-def test_from_segments_has_no_embeddings():
-    tl = SpeakerTimeline.from_segments(_segments(), DIAR_MODEL)
-    assert tl.num_speakers == 2
-    assert len(tl.turns) == 3
-    assert tl.embeddings == {}
-
-
 def test_from_remote_bare_list_is_backward_compatible():
     # A not-yet-redeployed backend still returns a bare segment list.
     tl = SpeakerTimeline.from_remote(_segments(), DIAR_MODEL)

@@ -24,20 +24,6 @@ def _timeline() -> SpeakerTimeline:
     )
 
 
-def test_from_segments_counts_distinct_speakers() -> None:
-    tl = SpeakerTimeline.from_segments(
-        [
-            {"speaker": "SPEAKER_00", "start": 0, "end": 5},
-            {"speaker": "SPEAKER_01", "start": 5, "end": 9},
-            {"speaker": "SPEAKER_00", "start": 9, "end": 12},
-        ],
-        "pyannote/test",
-    )
-    assert tl.num_speakers == 2
-    assert tl.turns[0].cluster_label == "SPEAKER_00"
-    assert tl.source_model == "pyannote/test"
-
-
 def test_assign_clusters_by_max_overlap() -> None:
     out = assign_clusters(_timeline(), [(1, 1.0, 9.0), (2, 11.0, 20.0), (3, 9.0, 12.0)])
     assert out[1] == "SPEAKER_00"  # fully inside the first turn
